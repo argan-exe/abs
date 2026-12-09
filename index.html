@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Koreksi LJK</title>
+<style>
+:root{--bg:#f6f8f9;--fg:#1b2a2f;--card:#fff;--ac:#0e8aa0;--bd:#d3dde0;--warn:#e69a00;--ok:#1a9a4a}
+@media(prefers-color-scheme:dark){:root{--bg:#10181b;--fg:#e6eef0;--card:#192428;--bd:#2e3d42}}
+*{box-sizing:border-box}body{margin:0;font:15px system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+main{max-width:900px;margin:auto;padding:12px}.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:12px;margin:10px 0}
+button,input,select,textarea{font:inherit;padding:8px 10px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--fg)}
+button{background:var(--ac);color:#fff;border:0;cursor:pointer}button.sec{background:transparent;color:var(--fg);border:1px solid var(--bd)}button:disabled{opacity:.4}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px}label{display:block;font-size:13px}label input{width:100%}
+nav{display:flex;gap:6px}nav button{flex:1}nav .on{outline:2px solid var(--fg)}
+.banner{font-size:20px;font-weight:700}.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.vid{position:relative;background:#000;border-radius:10px;overflow:hidden}video{width:100%;display:block}
+.guide{position:absolute;inset:12% 4%;border:3px dashed #fff8;border-radius:8px;pointer-events:none}
+canvas{max-width:100%}.chips{display:flex;flex-wrap:wrap;gap:3px}.chip{min-width:34px;text-align:center;padding:3px;border:1px solid var(--bd);border-radius:6px;font-size:12px}.chip.w{background:var(--warn);color:#000}
+table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid var(--bd);padding:4px;text-align:left}.hid{display:none}.err{color:#c33}
+.st{display:flex;justify-content:space-between;padding:6px;border-bottom:1px solid var(--bd);cursor:pointer}.st.cur{background:#0e8aa033}
+</style></head><body><main>
+<h2>Koreksi LJK</h2><div id="eng" class="card">Memuat mesin pembaca…</div>
+<nav><button class="sec" data-s="setup">1 Persiapan</button><button class="sec" data-s="scan">2 Scan</button><button class="sec" data-s="hasil">3 Hasil</button></nav>
+<section id="setup"></section><section id="scan" class="hid"></section><section id="hasil" class="hid"></section>
+</main>
+<script>
+// muat skrip: lokal dulu, lalu CDN
+function loadSeq(urls,ok){return new Promise((res,rej)=>{let i=0;(function n(){if(i>=urls.length)return rej(new Error('gagal'));const s=document.createElement('script');s.src=urls[i++];s.onload=()=>ok().then(v=>v?res():n()).catch(n);s.onerror=n;document.head.appendChild(s)})()})}
+window.loadOCV=()=>loadSeq(['vendor/opencv.js','https://cdn.jsdelivr.net/npm/@techstark/opencv-js@5.0.0-release.1/dist/opencv.js','https://docs.opencv.org/4.10.0/opencv.js'],async()=>{
+  for(let t=0;t<900;t++){let c=window.cv;if(c&&c.Mat)return true;if(c&&typeof c.then==='function'&&!c.Mat&&!c._p){c._p=1;c.then(m=>{if(m&&m.Mat)window.cv=m})}await new Promise(r=>setTimeout(r,100))}return false});
+window.loadXL=()=>loadSeq(['vendor/exceljs.min.js','https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js'],async()=>!!window.ExcelJS);
+</script>
+<script src="ljk-answers.js"></script><script src="xlsx-export.js"></script><script src="app.js"></script>
+</body></html>
