@@ -135,17 +135,22 @@ function lock() {
   r.marks.forEach(m => { g.strokeStyle = (m.ganda || m.batal) ? '#e69a00' : '#1a9a4a'; g.strokeRect(m.x - 18, m.y - 18, 36, 36); });
   t.style.width = '100%';
   const inp = h('input', { value: r.answers, maxlength: N, style: 'width:100%;font-family:monospace;white-space:pre' });
-  const prev = h('div'), chips = h('div', { class: 'chips' });
+  const prev = h('div'), chips = h('div', { class: 'chips' }), pick = h('div', { class: 'row' });
+  let sel = -1; // soal yang sedang diedit lewat ketukan
+  const setAt = (i, ch) => { const a = inp.value.padEnd(N, ' ').split(''); a[i] = ch; inp.value = a.join(''); flagged.delete(i + 1);
+    let n = -1; for (let k = i + 1; k < N; k++) if (flagged.has(k + 1)) { n = k; break; } sel = n; upd(); }; // lompat ke soal bertanda berikutnya
   const upd = () => { inp.value = inp.value.toUpperCase().replace(/[^A-E ]/g, '').slice(0, N); const a = inp.value.padEnd(N, ' '), sc = score(a);
     prev.textContent = `Benar ${sc.b}, salah ${sc.sal}, nilai ${sc.nilai} (pratinjau; rumus Excel yang berlaku)`;
-    chips.replaceChildren(...[...a].map((ch, i) => h('div', { class: 'chip' + (flagged.has(i + 1) ? ' w' : '') }, `${i + 1}${ch === ' ' ? '·' : ch}`))); };
+    chips.replaceChildren(...[...a].map((ch, i) => { const c = h('div', { class: 'chip' + (flagged.has(i + 1) ? ' w' : ''), style: 'cursor:pointer' + (i === sel ? ';outline:3px solid var(--ac)' : ''), onclick: () => { sel = i; upd(); } }, `${i + 1}${ch === ' ' ? '·' : ch}`); return c; }));
+    pick.replaceChildren(...(sel < 0 ? [h('small', {}, 'Ketuk nomor soal untuk mengubah jawabannya.')] : [h('b', {}, `Soal ${sel + 1}:`), ...[...'ABCDE'].map(L => h('button', { onclick: () => setAt(sel, L) }, L)), h('button', { class: 'sec', onclick: () => setAt(sel, ' ') }, 'Kosong'), h('button', { class: 'sec', onclick: () => { sel = -1; upd(); } }, 'Tutup')])); };
   inp.oninput = upd; upd();
   const next = () => { el.manual = false; const n = nextIdx(S.cur + 1); if (n >= 0) S.cur = n; done(); };
   const done = () => { pending = null; save(); refresh(); retake(); };
   const accept = () => { const a = inp.value.padEnd(N, ' '), dup = S.students.findIndex((s, i) => i !== S.cur && s.status === 'ok' && s.ans === a);
     if (dup >= 0 && !confirm(`Jawaban identik dengan ${S.students[dup].nama}. Tetap simpan?`)) return;
     Object.assign(S.students[S.cur], { ans: a, status: 'ok' }); next(); };
-  el.review.replaceChildren(t, chips, h('div', {}, 'Jawaban (A–E, spasi = kosong):'), inp, prev,
+  sel = [...flagged].length ? Math.min(...flagged) - 1 : -1; upd(); // langsung pilih soal bertanda pertama
+  el.review.replaceChildren(t, chips, pick, h('div', {}, 'Jawaban (A–E, spasi = kosong):'), inp, prev,
     h('div', { class: 'row' }, h('button', { onclick: accept }, 'Cocok — simpan & lanjut'), h('button', { class: 'sec', onclick: () => el.review.classList.add('hid') }, 'Atur sudut lagi'),
       h('button', { class: 'sec', onclick: retake }, 'Foto ulang'),
       h('button', { class: 'sec', onclick: () => { S.students[S.cur].status = 'lewat'; S.students[S.cur].ans = ''; next(); } }, 'Lewati (tidak hadir)'),

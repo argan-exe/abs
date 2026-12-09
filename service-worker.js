@@ -1,4 +1,4 @@
-const CACHE = 'ljk-v2'; // naikkan angka ini setiap rilis baru
+const CACHE = 'ljk-v3'; // naikkan angka ini setiap rilis baru
 const SHELL = ['./', 'index.html', 'app.js', 'ljk-answers.js', 'xlsx-export.js', 'template/ABS_SAS_GANJIL.xlsx'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
