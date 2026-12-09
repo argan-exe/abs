@@ -1,10 +1,10 @@
 /* UI & state Koreksi LJK. Semua teks Bahasa Indonesia. */
-const LOCK_STABLE = 3, READ_MS = 600, KEY = 'ljk-sesi-v1';
+const KEY = 'ljk-sesi-v1';
 const $ = id => document.getElementById(id);
 const h = (t, a = {}, ...k) => { const e = document.createElement(t); for (const [x, v] of Object.entries(a)) { if (x.startsWith('on')) e[x] = v; else if (x === 'class') e.className = v; else e.setAttribute(x, v); } k.flat().forEach(c => e.append(c)); return e; };
 const FIELDS = [['mapel', 'Mata pelajaran'], ['kelas', 'Kelas/program'], ['tes', 'Nama tes'], ['materi', 'Materi pokok'], ['pengajar', 'Nama pengajar'], ['nbm', 'NBM/NIP'], ['semester', 'Semester'], ['tahun', 'Tahun pelajaran'], ['tglTes', 'Tanggal tes', 'date'], ['tglPeriksa', 'Tanggal diperiksa', 'date']];
 let S = { f: { tes: 'SUMATIF AKHIR SEMESTER', semester: 'GANJIL' }, key: '', sk: { opsi: 5, benar: 2.5, salah: 0, skala: 100 }, students: [], cur: 0, mode: 'penuh' };
-let tplBuf = null, stream = null, timer = null, busy = false, pending = null, last = '', stable = 0, frozen = false, lastAcc = null;
+let tplBuf = null, stream = null, busy = false, pending = null;
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
 try { const d = localStorage.getItem(KEY); if (d) S = Object.assign(S, JSON.parse(d)); } catch (e) {}
 
@@ -61,24 +61,31 @@ function drawSetup() {
   rl();
 }
 
-// ---- SCAN
-let el = {};
+// ---- SCAN (jepret manual + atur 4 sudut panel)
+const ASPECT = 0.40; // tinggi/lebar panel, harus sama dengan CSS .guide
+let el = {}, shot = null, quad = null, drag = -1;
 function nextIdx(from) { const n = S.students.length; for (let k = 0; k < n; k++) { const i = (from + k) % n; if (S.students[i].status === 'belum') return i; } return -1; }
 function drawScan() {
   const root = $('scan'); if (!S.students.length || !S.key) { root.replaceChildren(h('div', { class: 'card' }, 'Lengkapi persiapan dulu.')); return; }
-  el.banner = h('div', { class: 'banner' }); el.status = h('div'); el.video = h('video', { playsinline: '', muted: '', autoplay: '' }); el.prev = h('canvas', { width: 400, height: 160 });
+  el.banner = h('div', { class: 'banner' }); el.status = h('div'); el.video = h('video', { playsinline: '', muted: '', autoplay: '' });
   el.review = h('div', { class: 'card hid' }); el.list = h('div', { class: 'card' }); el.torch = h('button', { class: 'sec hid' }, 'Senter');
-  el.mode = h('select', { onchange: e => { S.mode = e.target.value; save(); } }, h('option', { value: 'penuh' }, 'Otomatis saat semua soal terisi dan stabil'), h('option', { value: 'kosong' }, 'Boleh kunci walau ada soal kosong'));
-  el.mode.value = S.mode;
-  root.replaceChildren(h('div', { class: 'card' }, el.banner), h('div', { class: 'vid' }, el.video, h('div', { class: 'guide' })), el.status,
-    h('div', { class: 'row' }, h('button', { onclick: () => lock() }, 'Kunci sekarang'), el.torch, el.mode), el.prev, el.review, el.list);
+  el.adj = h('canvas'); el.adj.style.touchAction = 'none';
+  const pos = e => { const r = el.adj.getBoundingClientRect(); return { x: (e.clientX - r.left) * el.adj.width / r.width, y: (e.clientY - r.top) * el.adj.height / r.height }; };
+  el.adj.onpointerdown = e => { const p = pos(e); let b = -1, bd = el.adj.width / 8; quad.forEach((q, i) => { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { bd = d; b = i; } }); drag = b; if (b >= 0) el.adj.setPointerCapture(e.pointerId); };
+  el.adj.onpointermove = e => { if (drag < 0) return; const p = pos(e); quad[drag] = { x: Math.max(0, Math.min(el.adj.width, p.x)), y: Math.max(0, Math.min(el.adj.height, p.y)) }; paintAdj(); };
+  el.adj.onpointerup = () => { drag = -1; };
+  el.live = h('div', {}, h('div', { class: 'vid' }, el.video, h('div', { class: 'guide' })), h('div', { class: 'row' }, h('button', { onclick: capture }, '📷 Jepret'), el.torch),
+    h('small', {}, 'Cocokkan garis putus-putus dengan garis tepi panel JAWABAN, lalu jepret.'));
+  el.adjBox = h('div', { class: 'card hid' }, h('div', {}, 'Geser 4 titik kuning tepat ke 4 sudut garis tepi panel JAWABAN.'), el.adj,
+    h('div', { class: 'row' }, h('button', { onclick: baca }, 'Baca jawaban'), h('button', { class: 'sec', onclick: retake }, 'Ulang foto')));
+  root.replaceChildren(h('div', { class: 'card' }, el.banner), el.live, el.adjBox, el.status, el.review, el.list);
   if (S.students[S.cur].status !== 'belum' && nextIdx(S.cur) >= 0 && !el.manual) S.cur = nextIdx(S.cur);
   refresh(); startCam();
 }
 function refresh() {
   const done = S.students.filter(s => s.status !== 'belum').length, s = S.students[S.cur];
   el.banner.textContent = nextIdx(0) < 0 ? 'Semua siswa selesai — buka tab Hasil' : `Berikutnya: No. ${S.cur + 1} — ${s.nama.toUpperCase()}   (${done}/${S.students.length})`;
-  el.list.replaceChildren(...S.students.map((x, i) => h('div', { class: 'st' + (i === S.cur ? ' cur' : ''), onclick: () => { S.cur = i; el.manual = true; frozen = false; el.review.classList.add('hid'); save(); refresh(); } },
+  el.list.replaceChildren(...S.students.map((x, i) => h('div', { class: 'st' + (i === S.cur ? ' cur' : ''), onclick: () => { S.cur = i; el.manual = true; el.review.classList.add('hid'); save(); refresh(); } },
     h('span', {}, `${i + 1}. ${x.nama}`), h('span', {}, x.status === 'ok' ? 'tersimpan (' + score(x.ans).nilai + ')' : x.status === 'lewat' ? 'dilewati' : 'belum'))));
 }
 async function startCam() {
@@ -90,33 +97,39 @@ async function startCam() {
     const tr = stream.getVideoTracks()[0], cap = tr.getCapabilities ? tr.getCapabilities() : {};
     if (cap.focusMode && cap.focusMode.includes('continuous')) tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
     if (cap.torch) { let on = false; el.torch.classList.remove('hid'); el.torch.onclick = () => { on = !on; tr.applyConstraints({ advanced: [{ torch: on }] }).catch(() => {}); }; }
-    timer = setInterval(tick, READ_MS);
   } catch (e) { el.status.className = 'err'; el.status.textContent = /Permission|NotAllowed/i.test(e.name + e.message) ? 'Izin kamera ditolak. Izinkan kamera di pengaturan browser.' : 'Kamera tidak bisa dipakai: ' + e.message; }
 }
-function stopCam() { clearInterval(timer); timer = null; if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; }
-document.addEventListener('visibilitychange', () => { if (document.hidden) { clearInterval(timer); timer = null; } else if (stream && !timer) timer = setInterval(tick, READ_MS); });
-function tick() {
-  if (busy || frozen || document.hidden || !window.cv || !cv.Mat || !el.video.videoWidth || nextIdx(0) < 0) return;
-  busy = true; el.status.className = '';
-  try {
-    const v = el.video, c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight;
-    const g = c.getContext('2d'); g.drawImage(v, 0, 0); const img = g.getImageData(0, 0, c.width, c.height);
-    const r = LJKA.readPanel(cv, img, { numQuestions: S.key.length }); pending = r;
-    const px = el.prev.getContext('2d'); el.prev.width = 400; el.prev.height = Math.round(400 * r.panel.height / r.panel.width);
-    const t = document.createElement('canvas'); t.width = r.warped.width; t.height = r.warped.height; t.getContext('2d').putImageData(new ImageData(r.warped.data, r.warped.width, r.warped.height), 0, 0); px.drawImage(t, 0, 0, el.prev.width, el.prev.height);
-    const N = S.key.length, filled = r.answers.replace(/ /g, '').length, f = r.flags, bad = f.ganda.length + f.silang.length;
-    if (lastAcc !== null && r.answers === lastAcc) { el.status.textContent = 'Lembar yang sama sudah disimpan. Ganti lembar berikutnya.'; return; }
-    if (lastAcc !== null) lastAcc = null;
-    stable = r.answers === last ? stable + 1 : 1; last = r.answers;
-    const okFull = filled === N && !bad, okBlank = S.mode === 'kosong';
-    el.status.textContent = `Terbaca ${filled}/${N}` + (bad ? ` — periksa: ${[...f.ganda, ...f.silang].join(', ')}` : '') + (okFull || (okBlank && !bad) ? ` — mengunci (${Math.min(stable, LOCK_STABLE)}/${LOCK_STABLE})` : ' — belum lengkap');
-    if ((okFull || (okBlank && !bad)) && stable >= LOCK_STABLE) lock();
-  } catch (e) { last = ''; stable = 0; lastAcc = null; el.status.className = 'err'; el.status.textContent = (e.stage === 'panel' ? 'Panel tidak ditemukan: ' : e.stage === 'kisi' ? 'Kisi tidak terbaca: ' : 'Error: ') + e.message; }
-  finally { busy = false; }
+function stopCam() { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; }
+function capture() {
+  const v = el.video; if (!v.videoWidth) { el.status.textContent = 'Kamera belum siap.'; return; }
+  const sc = Math.min(1, 1920 / Math.max(v.videoWidth, v.videoHeight)), c = document.createElement('canvas');
+  c.width = Math.round(v.videoWidth * sc); c.height = Math.round(v.videoHeight * sc); c.getContext('2d').drawImage(v, 0, 0, c.width, c.height); shot = c;
+  // sudut awal = bingkai panduan (92% lebar, tengah, rasio ASPECT)
+  const W = c.width, H = c.height, w = W * 0.92, hh = w * ASPECT, x0 = W * 0.04, y0 = (H - hh) / 2;
+  quad = [{ x: x0, y: y0 }, { x: x0 + w, y: y0 }, { x: x0 + w, y: y0 + hh }, { x: x0, y: y0 + hh }];
+  v.pause(); el.live.classList.add('hid'); el.adjBox.classList.remove('hid'); el.adj.width = W; el.adj.height = H; el.adj.style.width = '100%'; el.status.textContent = ''; paintAdj();
+}
+function paintAdj() {
+  const g = el.adj.getContext('2d'), W = el.adj.width; g.drawImage(shot, 0, 0); g.lineWidth = Math.max(2, W / 400); g.strokeStyle = '#ff0'; g.beginPath();
+  quad.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.closePath(); g.stroke();
+  quad.forEach(p => { g.fillStyle = '#ff0'; g.beginPath(); g.arc(p.x, p.y, W / 70, 0, 7); g.fill(); });
+}
+function retake() { el.adjBox.classList.add('hid'); el.live.classList.remove('hid'); el.review.classList.add('hid'); el.status.textContent = ''; el.video.play(); }
+function baca() {
+  if (busy) return; if (!window.cv || !cv.Mat) { el.status.className = 'err'; el.status.textContent = 'Mesin pembaca belum siap.'; return; }
+  busy = true; el.status.className = ''; el.status.textContent = 'Membaca…';
+  setTimeout(() => { // beri waktu UI menampilkan "Membaca…"
+    try {
+      const img = shot.getContext('2d').getImageData(0, 0, shot.width, shot.height);
+      pending = LJKA.readPanel(cv, img, { numQuestions: S.key.length, quad });
+      const f = pending.flags; el.status.textContent = `Terbaca ${pending.answers.replace(/ /g, '').length}/${S.key.length}` + (pending.debug.nominal ? ' — kisi dari perkiraan, periksa teliti' : '') + ((f.ganda.length + f.silang.length) ? ` — periksa: ${[...f.ganda, ...f.silang].join(', ')}` : '');
+      lock();
+    } catch (e) { el.status.className = 'err'; el.status.textContent = (e.stage === 'panel' ? 'Panel tidak ditemukan: ' : e.stage === 'kisi' ? 'Kisi tidak terbaca: ' : 'Error: ') + e.message + ' Coba geser titik sudut lalu baca lagi.'; }
+    finally { busy = false; }
+  }, 30);
 }
 function lock() {
-  if (!pending) { el.status.textContent = 'Belum ada hasil bacaan.'; return; }
-  frozen = true; el.video.pause(); if (navigator.vibrate) navigator.vibrate(80);
+  if (navigator.vibrate) navigator.vibrate(80);
   const r = pending, N = S.key.length, flagged = new Set([...r.flags.ganda, ...r.flags.silang]);
   const t = document.createElement('canvas'); t.width = r.panel.width; t.height = r.panel.height; const g = t.getContext('2d'); g.putImageData(new ImageData(r.warped.data, r.warped.width, r.warped.height), 0, 0); g.lineWidth = 4;
   r.marks.forEach(m => { g.strokeStyle = (m.ganda || m.batal) ? '#e69a00' : '#1a9a4a'; g.strokeRect(m.x - 18, m.y - 18, 36, 36); });
@@ -127,14 +140,16 @@ function lock() {
     prev.textContent = `Benar ${sc.b}, salah ${sc.sal}, nilai ${sc.nilai} (pratinjau; rumus Excel yang berlaku)`;
     chips.replaceChildren(...[...a].map((ch, i) => h('div', { class: 'chip' + (flagged.has(i + 1) ? ' w' : '') }, `${i + 1}${ch === ' ' ? '·' : ch}`))); };
   inp.oninput = upd; upd();
+  const next = () => { el.manual = false; const n = nextIdx(S.cur + 1); if (n >= 0) S.cur = n; done(); };
+  const done = () => { pending = null; save(); refresh(); retake(); };
   const accept = () => { const a = inp.value.padEnd(N, ' '), dup = S.students.findIndex((s, i) => i !== S.cur && s.status === 'ok' && s.ans === a);
     if (dup >= 0 && !confirm(`Jawaban identik dengan ${S.students[dup].nama}. Tetap simpan?`)) return;
-    Object.assign(S.students[S.cur], { ans: a, status: 'ok' }); lastAcc = r.answers; el.manual = false; const n = nextIdx(S.cur + 1); if (n >= 0) S.cur = n; closeRev(); };
-  const closeRev = () => { frozen = false; pending = null; last = ''; stable = 0; el.video.play(); el.review.classList.add('hid'); save(); refresh(); };
+    Object.assign(S.students[S.cur], { ans: a, status: 'ok' }); next(); };
   el.review.replaceChildren(t, chips, h('div', {}, 'Jawaban (A–E, spasi = kosong):'), inp, prev,
-    h('div', { class: 'row' }, h('button', { onclick: accept }, 'Cocok — simpan & lanjut'), h('button', { class: 'sec', onclick: () => { closeRev(); } }, 'Scan ulang'),
-      h('button', { class: 'sec', onclick: () => { S.students[S.cur].status = 'lewat'; S.students[S.cur].ans = ''; el.manual = false; const n = nextIdx(S.cur + 1); if (n >= 0) S.cur = n; closeRev(); } }, 'Lewati (tidak hadir)'),
-      h('button', { class: 'sec', onclick: () => { if (S.cur > 0) { S.cur--; S.students[S.cur].status = 'belum'; } closeRev(); } }, 'Mundur')));
+    h('div', { class: 'row' }, h('button', { onclick: accept }, 'Cocok — simpan & lanjut'), h('button', { class: 'sec', onclick: () => el.review.classList.add('hid') }, 'Atur sudut lagi'),
+      h('button', { class: 'sec', onclick: retake }, 'Foto ulang'),
+      h('button', { class: 'sec', onclick: () => { S.students[S.cur].status = 'lewat'; S.students[S.cur].ans = ''; next(); } }, 'Lewati (tidak hadir)'),
+      h('button', { class: 'sec', onclick: () => { if (S.cur > 0) { S.cur--; S.students[S.cur].status = 'belum'; } done(); } }, 'Mundur')));
   el.review.classList.remove('hid');
 }
 

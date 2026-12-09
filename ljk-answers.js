@@ -13,7 +13,9 @@
     R_TOL: 0.35,
     INNER: 0.55,         // cakram sampling = 55% jari-jari
     THR_MIN: 25, THR_MAX: 140, THR_DEF: 55, GAP_MIN: 12,
-    CROSS_RING: [1.2, 1.4, 1.6], CROSS_RATIO: 0.6
+    CROSS_RING: [1.1, 1.3, 1.5], CROSS_RATIO: 0.35,
+    // kisi perkiraan (cadangan bila lingkaran tak terdeteksi), diukur kasar dari foto
+    NOM_X: [0.069, 0.277, 0.482, 0.686, 0.893], NOM_DX: 0.0256, NOM_Y0: 0.141, NOM_P: 0.070
   };
   const err = (stage, msg) => { const e = new Error(msg); e.stage = stage; return e; };
   const median = a => { if (!a.length) return 0; const s = a.slice().sort((x, y) => x - y); return s[s.length >> 1]; };
@@ -72,7 +74,7 @@
       const small = del(new cv.Mat());
       cv.resize(src, small, new cv.Size(Math.round(img.width * sc), Math.round(img.height * sc)), 0, 0, cv.INTER_AREA);
       const gray = del(new cv.Mat()); cv.cvtColor(small, gray, cv.COLOR_RGBA2GRAY); cv.GaussianBlur(gray, gray, new cv.Size(5, 5), 0);
-      const q = findPanel(cv, gray, small.cols, small.rows, del);
+      const q = opts && opts.quad ? opts.quad.map(p => ({ x: p.x * sc, y: p.y * sc })) : findPanel(cv, gray, small.cols, small.rows, del); // quad = 4 sudut hasil atur manual (TL,TR,BR,BL)
       if (!q) throw err('panel', 'Garis tepi panel JAWABAN tidak ditemukan. Pastikan seluruh panel masuk bingkai dan terang merata.');
       const PW = C.PANEL_W, PH = Math.round(PW * C.ASPECT);
       const from = del(cv.matFromArray(4, 1, cv.CV_32FC2, q.flatMap(p => [p.x, p.y])));
@@ -84,7 +86,7 @@
       const ch = del(new cv.MatVector()); cv.split(warped, ch);
       const red = ch.get(0), blue = ch.get(2);
       const band = (m, y0, y1) => cv.mean(m.roi(new cv.Rect(0, y0, PW, y1 - y0)))[0];
-      if (band(red, Math.round(PH * 0.9), PH) < band(red, 0, Math.round(PH * 0.1))) {
+      if (!(opts && opts.quad) && band(red, Math.round(PH * 0.9), PH) < band(red, 0, Math.round(PH * 0.1))) {
         cv.rotate(warped, warped, cv.ROTATE_180); cv.rotate(blue, blue, cv.ROTATE_180);
       }
       del(red);
@@ -96,6 +98,8 @@
       cv.HoughCircles(g2, circ, cv.HOUGH_GRADIENT, 1, r0 * 1.6, 100, 14, Math.floor(r0 * (1 - C.R_TOL)), Math.ceil(r0 * (1 + C.R_TOL)));
       const cs = []; for (let i = 0; i < circ.cols; i++) cs.push({ x: circ.data32F[i * 3], y: circ.data32F[i * 3 + 1], r: circ.data32F[i * 3 + 2] });
       const r = median(cs.map(c => c.r)) || r0;
+      let grid, nominal = false;
+      try {
       // kolom: klaster x, pecah jadi 5 blok lewat 4 celah terbesar
       const cols = cluster(cs.map(c => c.x), r * 0.8).filter(c => c.n >= 4).map(c => c.c);
       if (cols.length < 20) throw err('kisi', 'Kisi jawaban tidak terbaca (kolom ' + cols.length + '/25). Dekatkan, kurangi pantulan, atau coba senter.');
@@ -104,7 +108,7 @@
       for (const g of gaps.concat([cols.length - 1])) { blocks.push(cols.slice(st, g + 1)); st = g + 1; }
       if (blocks.length !== 5 || blocks.some(b => b.length !== 5)) throw err('kisi', 'Kisi tidak terdiri dari 5 blok × 5 kolom (terbaca ' + blocks.map(b => b.length).join('/') + ').');
       // kisi per blok: x = xa + k*dx ; y = y0 + slot*p (slot melompati celah antara baris 5 dan 6)
-      const grid = blocks.map(bc => {
+      grid = blocks.map(bc => {
         const [xa, dx] = fit([0, 1, 2, 3, 4], bc);
         const inBlk = cs.filter(c => c.x > bc[0] - r && c.x < bc[4] + r);
         const rows = cluster(inBlk.map(c => c.y), r * 0.8).filter(c => c.n >= 4).map(c => c.c);
@@ -115,6 +119,10 @@
         const [y0, pp] = fit(slots, rows);
         return { xa, dx, y0, p: pp };
       });
+      } catch (e) {
+        if (!(opts && opts.quad)) throw e; // mode manual: pakai kisi perkiraan
+        nominal = true; grid = C.NOM_X.map(x0 => ({ xa: PW * x0, dx: PW * C.NOM_DX, y0: PH * C.NOM_Y0, p: PH * C.NOM_P }));
+      }
       // sampling cakram dalam
       const cell = (cx, cy, rad) => {
         let s = 0, n = 0; const x0 = Math.floor(cx - rad), y0 = Math.floor(cy - rad);
@@ -143,7 +151,7 @@
           for (const k of C.CROSS_RING) m += cell(cx + Math.cos(t) * k * r, cy + Math.sin(t) * k * r, r * 0.3) - bl;
           if (m / C.CROSS_RING.length > thr * C.CROSS_RATIO) hit++;
         }
-        return hit >= 3;
+        return hit >= 2;
       };
       let ans = '', marks = []; const flags = { ganda: [], silang: [], kosong: [] };
       for (let qn = 0; qn < N; qn++) {
@@ -162,7 +170,7 @@
       }
       const rgba = del(new cv.Mat()); cv.cvtColor(warped, rgba, cv.COLOR_RGBA2RGBA);
       return { answers: ans, flags, marks, panel: { width: PW, height: PH },
-        warped: { data: new Uint8ClampedArray(rgba.data), width: PW, height: PH }, debug: { thr, stage: 'ok', circles: cs.length, r } };
+        warped: { data: new Uint8ClampedArray(rgba.data), width: PW, height: PH }, debug: { thr, stage: 'ok', circles: cs.length, r, nominal } };
     } finally { mats.forEach(m => { try { m.delete(); } catch (e) {} }); }
   }
   return { readPanel, C };
