@@ -5,6 +5,7 @@ const h = (t, a = {}, ...k) => { const e = document.createElement(t); for (const
 const FIELDS = [['mapel', 'Mata pelajaran'], ['kelas', 'Kelas/program'], ['tes', 'Nama tes'], ['materi', 'Materi pokok'], ['pengajar', 'Nama pengajar'], ['nbm', 'NBM/NIP'], ['semester', 'Semester'], ['tahun', 'Tahun pelajaran'], ['tglTes', 'Tanggal tes', 'date'], ['tglPeriksa', 'Tanggal diperiksa', 'date']];
 let S = { f: { tes: 'SUMATIF AKHIR SEMESTER', semester: 'GANJIL' }, key: '', sk: { opsi: 5, benar: 2.5, salah: 0, skala: 100 }, students: [], cur: 0, mode: 'penuh' };
 let tplBuf = null, stream = null, busy = false, pending = null;
+const results = {}; // hasil baca unggahan massal (hanya di memori): indeks siswa -> {answers, flagList, imgUrl}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
 try { const d = localStorage.getItem(KEY); if (d) S = Object.assign(S, JSON.parse(d)); } catch (e) {}
 
@@ -74,11 +75,15 @@ function drawScan() {
   el.adj.onpointerdown = e => { const p = pos(e); let b = -1, bd = el.adj.width / 8; quad.forEach((q, i) => { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { bd = d; b = i; } }); drag = b; if (b >= 0) el.adj.setPointerCapture(e.pointerId); };
   el.adj.onpointermove = e => { if (drag < 0) return; const p = pos(e); quad[drag] = { x: Math.max(0, Math.min(el.adj.width, p.x)), y: Math.max(0, Math.min(el.adj.height, p.y)) }; paintAdj(); };
   el.adj.onpointerup = () => { drag = -1; };
-  const up = h('input', { type: 'file', accept: 'image/*', class: 'hid', onchange: () => { if (up.files[0]) loadFile(up.files[0]); up.value = ''; } });
+  const up1 = h('input', { type: 'file', accept: 'image/*', class: 'hid', onchange: () => { if (up1.files[0]) loadFile(up1.files[0]); up1.value = ''; } });
+  const upN = h('input', { type: 'file', accept: 'image/*', multiple: '', class: 'hid', onchange: () => { const fs = [...upN.files]; upN.value = ''; if (fs.length) unggah(fs); } });
   el.live = h('div', {}, h('div', { class: 'vid' }, el.video, h('div', { class: 'guide' })),
     h('div', { style: 'display:flex;justify-content:center;margin:12px 0' }, h('button', { onclick: capture, 'aria-label': 'Jepret', style: 'width:84px;height:84px;border-radius:50%;padding:0;font-size:38px;line-height:1;border:5px solid #fff;box-shadow:0 0 0 3px var(--ac)' }, '📷')),
-    h('div', { class: 'row', style: 'justify-content:center' }, h('button', { class: 'sec', onclick: () => up.click() }, '🖼 Unggah foto yang sudah ada'), el.torch, up),
-    h('small', {}, 'Cocokkan garis kuning putus-putus dengan garis tepi panel JAWABAN, lalu ketuk tombol kamera. Atau unggah foto/scan yang sudah ada.'));
+    h('div', { class: 'row', style: 'justify-content:center' }, el.torch),
+    h('div', { class: 'card' }, h('b', {}, 'Sudah punya hasil scan/foto?'),
+      h('div', { class: 'row', style: 'margin:6px 0' }, h('button', { class: 'sec', onclick: () => upN.click() }, '📁 Unggah scan (otomatis, bisa banyak)'), h('button', { class: 'sec', onclick: () => up1.click() }, '🖼 Unggah 1 foto, atur sudut sendiri'), up1, upN),
+      h('small', { style: 'color:#c77700' }, '⚠ Pastikan file yang diunggah sudah urut sesuai nomor absen. Aplikasi memasangkan file pertama ke siswa berikutnya, dan seterusnya. Salah urutan menjadi tanggung jawab pengguna. Cek kolom "file" di daftar siswa sebelum menyimpan.')),
+    h('small', {}, 'Kamera: cocokkan garis kuning putus-putus dengan garis tepi panel JAWABAN, lalu ketuk tombol kamera.'));
   el.adjBox = h('div', { class: 'card hid' }, h('div', {}, 'Geser 4 titik kuning tepat ke 4 sudut garis tepi panel JAWABAN.'), el.adj,
     h('div', { class: 'row' }, h('button', { onclick: baca }, 'Baca jawaban'), h('button', { class: 'sec', onclick: retake }, 'Ulang foto')));
   root.replaceChildren(h('div', { class: 'card' }, el.banner), el.live, el.adjBox, el.status, el.review, el.list);
@@ -88,9 +93,11 @@ function drawScan() {
 function refresh() {
   const done = S.students.filter(s => s.status !== 'belum').length, s = S.students[S.cur];
   el.banner.textContent = nextIdx(0) < 0 ? 'Semua siswa selesai — buka tab Hasil' : `Berikutnya: No. ${S.cur + 1} — ${s.nama.toUpperCase()}   (${done}/${S.students.length})`;
-  el.list.replaceChildren(...S.students.map((x, i) => h('div', { class: 'st' + (i === S.cur ? ' cur' : ''), onclick: () => { S.cur = i; el.manual = true; el.review.classList.add('hid'); save(); refresh(); } },
-    h('span', {}, `${i + 1}. ${x.nama}`), h('span', {}, x.status === 'ok' ? 'tersimpan (' + score(x.ans).nilai + ')' : x.status === 'lewat' ? 'dilewati' : 'belum'))));
+  el.list.replaceChildren(...S.students.map((x, i) => h('div', { class: 'st' + (i === S.cur ? ' cur' : ''), onclick: () => { S.cur = i; el.manual = true; el.review.classList.add('hid'); save(); refresh(); if (x.cek) { el.live.classList.add('hid'); el.adjBox.classList.add('hid'); lock(openFor(i)); } } },
+    h('span', {}, `${i + 1}. ${x.nama}`, x.src ? h('small', { style: 'opacity:.6' }, ` — file: ${x.src}`) : ''),
+    h('span', { style: x.cek ? 'color:#e69a00;font-weight:700' : '' }, x.cek ? 'perlu dicek' : x.status === 'ok' ? 'tersimpan (' + score(x.ans).nilai + ')' : x.status === 'lewat' ? 'dilewati' : 'belum'))));
 }
+const openFor = i => results[i] || { answers: S.students[i].ans, flagList: S.students[i].fl || [], stored: true };
 async function startCam() {
   if (stream) return;
   try {
@@ -142,40 +149,86 @@ function baca() {
     finally { busy = false; }
   }, 30);
 }
-function lock() {
-  if (navigator.vibrate) navigator.vibrate(80);
-  const r = pending, N = S.key.length, flagged = new Set([...r.flags.ganda, ...r.flags.silang]);
-  const t = document.createElement('canvas'); t.width = r.panel.width; t.height = r.panel.height; const g = t.getContext('2d'); g.putImageData(new ImageData(r.warped.data, r.warped.width, r.warped.height), 0, 0); g.lineWidth = 4;
+const rot = (c, deg) => { const o = document.createElement('canvas'); o.width = c.height; o.height = c.width; const g = o.getContext('2d'); g.translate(o.width / 2, o.height / 2); g.rotate(deg * Math.PI / 180); g.drawImage(c, -c.width / 2, -c.height / 2); return o; };
+async function readFileAuto(f) { // baca seluruh file scan: cari panel sendiri, coba putar 0/90/270
+  const bmp = await createImageBitmap(f, { imageOrientation: 'from-image' }), sc = Math.min(1, 2400 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * sc); c.height = Math.round(bmp.height * sc); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); if (bmp.close) bmp.close();
+  let err;
+  for (const deg of [0, 90, 270]) {
+    const cc = deg ? rot(c, deg) : c, img = cc.getContext('2d').getImageData(0, 0, cc.width, cc.height);
+    try { return LJKA.readPanel(cv, img, { numQuestions: S.key.length, minArea: 0.06, maxDim: 2400 }); } catch (e) { err = err || e; }
+  }
+  throw err;
+}
+async function unggah(files) {
+  if (busy) return; if (!window.cv || !cv.Mat) { el.status.className = 'err'; el.status.textContent = 'Mesin pembaca belum siap.'; return; }
+  busy = true; el.status.className = '';
+  try {
+    if (files.length === 1) { // satu file: baca otomatis, kalau gagal beralih ke atur sudut manual
+      el.status.textContent = 'Membaca…'; await new Promise(r => setTimeout(r, 30));
+      try { pending = await readFileAuto(files[0]); el.status.textContent = `Terbaca ${pending.answers.replace(/ /g, '').length}/${S.key.length}` + (pending.debug.nominal ? ' — kisi dari perkiraan, periksa teliti' : ''); lock(); return; }
+      catch (e) { busy = false; await loadFile(files[0]); el.status.textContent = 'Panel tidak terbaca otomatis — geser 4 titik ke sudut panel.'; return; }
+    }
+    const targets = []; for (let i = S.cur; i < S.students.length && targets.length < files.length; i++) if (S.students[i].status === 'belum') targets.push(i);
+    const lines = []; let okN = 0;
+    if (files.length > targets.length) lines.push(`Hanya ${targets.length} siswa tersisa; ${files.length - targets.length} file terakhir diabaikan.`);
+    for (let k = 0; k < targets.length; k++) {
+      const st = S.students[targets[k]], f = files[k]; el.status.textContent = `Membaca ${k + 1}/${targets.length}: ${f.name}…`; await new Promise(r => setTimeout(r, 30));
+      try {
+        const r = await readFileAuto(f), t = annotated(r), fl = [...r.flags.ganda, ...r.flags.silang];
+        results[targets[k]] = { answers: r.answers, flagList: fl, imgUrl: t.toDataURL('image/jpeg', 0.7) };
+        Object.assign(st, { ans: r.answers.padEnd(S.key.length, ' '), status: 'ok', src: f.name, fl, cek: fl.length > 0 || !!r.debug.nominal }); okN++;
+      } catch (e) { lines.push(`Gagal: ${f.name} (untuk ${st.nama}) — ${e.message}`); }
+    }
+    save(); refresh();
+    const cekN = S.students.filter(s => s.cek).length;
+    el.status.replaceChildren(h('div', {}, `Selesai: ${okN} terbaca${cekN ? `, ${cekN} perlu dicek` : ''}. Pastikan nama sesuai file di daftar bawah.`), ...lines.map(l => h('div', { class: 'err' }, l)));
+    const c = S.students.findIndex(s => s.cek);
+    if (c >= 0) { S.cur = c; el.manual = true; el.live.classList.add('hid'); el.adjBox.classList.add('hid'); lock(openFor(c)); }
+    else { const n = nextIdx(0); if (n >= 0) S.cur = n; refresh(); }
+  } finally { busy = false; }
+}
+function annotated(r) { // panel hasil rektifikasi + kotak jawaban
+  const t = document.createElement('canvas'); t.width = r.panel.width; t.height = r.panel.height; const g = t.getContext('2d');
+  g.putImageData(new ImageData(r.warped.data, r.warped.width, r.warped.height), 0, 0); g.lineWidth = 4;
   r.marks.forEach(m => { g.strokeStyle = (m.ganda || m.batal) ? '#e69a00' : '#1a9a4a'; g.strokeRect(m.x - 18, m.y - 18, 36, 36); });
-  t.style.width = '100%';
+  return t;
+}
+function lock(r0) {
+  if (navigator.vibrate) navigator.vibrate(80);
+  const r = r0 || pending, N = S.key.length, flagged = new Set(r.flagList || [...r.flags.ganda, ...r.flags.silang]), batch = !!(r.imgUrl || r.stored);
+  let pic; if (r.imgUrl) pic = h('img', { src: r.imgUrl, style: 'width:100%' }); else if (r.warped) { pic = annotated(r); pic.style.width = '100%'; } else pic = h('small', {}, 'Foto tidak tersedia (halaman dimuat ulang). Periksa jawaban lewat nomor di bawah.');
   const inp = h('input', { value: r.answers, maxlength: N, style: 'width:100%;font-family:monospace;white-space:pre' });
   const prev = h('div'), chips = h('div', { class: 'chips' }), pick = h('div', { class: 'row' });
   let sel = -1; // soal yang sedang diedit lewat ketukan
   const setAt = (i, ch) => { const a = inp.value.padEnd(N, ' ').split(''); a[i] = ch; inp.value = a.join(''); flagged.delete(i + 1);
-    let n = -1; for (let k = i + 1; k < N; k++) if (flagged.has(k + 1)) { n = k; break; } sel = n; upd(); }; // lompat ke soal bertanda berikutnya
+    let n = -1; for (let k = i + 1; k < N; k++) if (flagged.has(k + 1)) { n = k; break; } sel = n; upd(); };
   const upd = () => { inp.value = inp.value.toUpperCase().replace(/[^A-E ]/g, '').slice(0, N); const a = inp.value.padEnd(N, ' '), sc = score(a);
     prev.textContent = `Benar ${sc.b}, salah ${sc.sal}, nilai ${sc.nilai} (pratinjau; rumus Excel yang berlaku)`;
-    chips.replaceChildren(...[...a].map((ch, i) => { const c = h('div', { class: 'chip' + (flagged.has(i + 1) ? ' w' : ''), style: 'cursor:pointer' + (i === sel ? ';outline:3px solid var(--ac)' : ''), onclick: () => { sel = i; upd(); } }, `${i + 1}${ch === ' ' ? '·' : ch}`); return c; }));
+    chips.replaceChildren(...[...a].map((ch, i) => h('div', { class: 'chip' + (flagged.has(i + 1) ? ' w' : ''), style: 'cursor:pointer' + (i === sel ? ';outline:3px solid var(--ac)' : ''), onclick: () => { sel = i; upd(); } }, `${i + 1}${ch === ' ' ? '·' : ch}`)));
     pick.replaceChildren(...(sel < 0 ? [h('small', {}, 'Ketuk nomor soal untuk mengubah jawabannya.')] : [h('b', {}, `Soal ${sel + 1}:`), ...[...'ABCDE'].map(L => h('button', { onclick: () => setAt(sel, L) }, L)), h('button', { class: 'sec', onclick: () => setAt(sel, ' ') }, 'Kosong'), h('button', { class: 'sec', onclick: () => { sel = -1; upd(); } }, 'Tutup')])); };
-  inp.oninput = upd; upd();
+  inp.oninput = upd;
   const next = () => { el.manual = false; const n = nextIdx(S.cur + 1); if (n >= 0) S.cur = n; done(); };
   const done = () => { pending = null; save(); refresh(); retake(); };
   const accept = () => { const a = inp.value.padEnd(N, ' '), dup = S.students.findIndex((s, i) => i !== S.cur && s.status === 'ok' && s.ans === a);
     if (dup >= 0 && !confirm(`Jawaban identik dengan ${S.students[dup].nama}. Tetap simpan?`)) return;
-    Object.assign(S.students[S.cur], { ans: a, status: 'ok' }); next(); };
-  sel = [...flagged].length ? Math.min(...flagged) - 1 : -1; upd(); // langsung pilih soal bertanda pertama
-  el.review.replaceChildren(t, chips, pick, h('div', {}, 'Jawaban (A–E, spasi = kosong):'), inp, prev,
-    h('div', { class: 'row' }, h('button', { onclick: accept }, 'Cocok — simpan & lanjut'), h('button', { class: 'sec', onclick: () => el.review.classList.add('hid') }, 'Atur sudut lagi'),
-      h('button', { class: 'sec', onclick: retake }, 'Foto ulang'),
-      h('button', { class: 'sec', onclick: () => { S.students[S.cur].status = 'lewat'; S.students[S.cur].ans = ''; next(); } }, 'Lewati (tidak hadir)'),
-      h('button', { class: 'sec', onclick: () => { if (S.cur > 0) { S.cur--; S.students[S.cur].status = 'belum'; } done(); } }, 'Mundur')));
-  el.review.classList.remove('hid');
+    const st = S.students[S.cur]; Object.assign(st, { ans: a, status: 'ok' }); delete st.cek; st.fl = [];
+    if (batch) { const c = S.students.findIndex(s => s.cek); save(); if (c >= 0) { S.cur = c; refresh(); lock(openFor(c)); return; } const n = nextIdx(0); if (n >= 0) S.cur = n; done(); return; }
+    next(); };
+  sel = flagged.size ? Math.min(...flagged) - 1 : -1; upd(); // langsung pilih soal bertanda pertama
+  el.review.replaceChildren(h('b', {}, `${S.cur + 1}. ${S.students[S.cur].nama}`), pic, chips, pick, h('div', {}, 'Jawaban (A–E, spasi = kosong):'), inp, prev,
+    h('div', { class: 'row' }, h('button', { onclick: accept }, 'Cocok — simpan & lanjut'), ...(batch ? [] : [h('button', { class: 'sec', onclick: () => el.review.classList.add('hid') }, 'Atur sudut lagi')]),
+      h('button', { class: 'sec', onclick: () => { el.review.classList.add('hid'); retake(); } }, batch ? 'Tutup' : 'Foto ulang'),
+      h('button', { class: 'sec', onclick: () => { S.students[S.cur].status = 'lewat'; S.students[S.cur].ans = ''; delete S.students[S.cur].cek; next(); } }, 'Lewati (tidak hadir)'),
+      h('button', { class: 'sec', onclick: () => { if (S.cur > 0) { S.cur--; S.students[S.cur].status = 'belum'; delete S.students[S.cur].cek; } done(); } }, 'Mundur')));
+  el.review.classList.remove('hid'); el.review.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 // ---- HASIL
 function drawHasil() {
   const root = $('hasil'), N = S.key.length, left = S.students.filter(s => s.status === 'belum').length;
   const dl = h('button', { onclick: async () => {
+    const cekN = S.students.filter(x => x.cek).length; if (cekN && !confirm(`${cekN} siswa masih "perlu dicek". Tetap unduh?`)) return;
     try { const blob = await XLSXIO.buildWorkbook(tplBuf, { fields: S.f, key: S.key, scoring: S.sk, students: S.students });
       const cl = x => String(x || '').replace(/[^\w\-]+/g, '_'), d = (S.f.tglTes || new Date().toISOString().slice(0, 10)).replace(/-/g, '');
       const a = h('a', { href: URL.createObjectURL(blob), download: `ABS_SAS_${cl(S.f.kelas)}_${cl(S.f.mapel)}_${d}.xlsx` }); document.body.append(a); a.click(); a.remove();
@@ -184,7 +237,7 @@ function drawHasil() {
   const file = h('input', { type: 'file', accept: '.json', class: 'hid', onchange: async () => { try { S = Object.assign(S, JSON.parse(await file.files[0].text())); save(); drawHasil(); } catch (e) { alert('Cadangan tidak valid.'); } } });
   root.replaceChildren(h('div', { class: 'card' }, left ? `${left} siswa belum dipindai/dilewati.` : 'Semua siswa selesai.',
     h('table', {}, h('tr', {}, ...['No', 'Nama', 'Jawaban', 'Benar', 'Salah', 'Nilai', 'Status'].map(x => h('th', {}, x))),
-      ...S.students.map((s, i) => { const sc = s.status === 'ok' ? score(s.ans) : null; return h('tr', {}, h('td', {}, i + 1), h('td', {}, s.nama), h('td', { style: 'font-family:monospace;white-space:pre' }, s.ans || ''), h('td', {}, sc ? sc.b : ''), h('td', {}, sc ? sc.sal : ''), h('td', {}, sc ? sc.nilai : ''), h('td', {}, s.status)); }))),
+      ...S.students.map((s, i) => { const sc = s.status === 'ok' ? score(s.ans) : null; return h('tr', {}, h('td', {}, i + 1), h('td', {}, s.nama), h('td', { style: 'font-family:monospace;white-space:pre' }, s.ans || ''), h('td', {}, sc ? sc.b : ''), h('td', {}, sc ? sc.sal : ''), h('td', {}, sc ? sc.nilai : ''), h('td', {}, s.cek ? 'perlu dicek' : s.status)); }))),
     h('div', { class: 'row' }, dl, h('button', { class: 'sec', onclick: () => { const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(S)], { type: 'application/json' })), download: 'cadangan-ljk.json' }); a.click(); } }, 'Unduh cadangan (.json)'),
       h('button', { class: 'sec', onclick: () => file.click() }, 'Muat cadangan'), file,
       h('button', { class: 'sec', onclick: () => { if (confirm('Mulai sesi baru? Semua data hilang.')) { localStorage.removeItem(KEY); location.reload(); } } }, 'Sesi baru')),

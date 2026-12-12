@@ -83,3 +83,21 @@ Sebelum mengakhiri, sebaiknya ketuk **Unduh cadangan (.json)** sebagai arsip.
 | Salah isi data | Ketuk **Mundur** atau ketuk nama siswa, lalu scan ulang |
 | Tampilan aplikasi tidak berubah setelah ada pembaruan | Tutup semua tab aplikasi, lalu buka lagi dua kali |
 | Ingin menghapus semua data | Di Persiapan, ketuk **Hapus data sesi** |
+
+---
+
+## Kalau sudah punya hasil scan atau foto
+
+Di layar Scan, di bawah tombol kamera ada dua pilihan:
+
+**📁 Unggah scan (otomatis, bisa banyak)**
+1. Ketuk tombolnya, lalu pilih satu atau banyak file sekaligus.
+2. Aplikasi mencari kotak JAWABAN sendiri dari seluruh halaman, jadi tidak perlu memotong atau menggeser titik.
+3. Kalau banyak file: **file pertama dipasangkan ke siswa yang sedang aktif, file kedua ke siswa berikutnya, dan seterusnya.**
+   **Pastikan file yang diunggah sudah urut sesuai nomor absen.** Salah urutan menjadi tanggung jawab pengguna.
+4. Setelah selesai, siswa yang hasilnya meragukan ditandai **"perlu dicek"**. Aplikasi membuka satu per satu: betulkan nomor yang kuning, lalu ketuk **Cocok — simpan & lanjut**.
+5. Di daftar siswa ada keterangan **file:** nama file yang dipakai untuk siswa itu. Cocokkan dengan benar sebelum mengunduh Excel.
+6. Kalau ada file yang gagal dibaca, siswanya tetap "belum" dan namanya muncul di pesan. Ulangi untuk siswa itu lewat kamera atau unggah satu foto.
+
+**🖼 Unggah 1 foto, atur sudut sendiri**
+Untuk foto biasa (bukan scan rapi). Cara kerjanya sama dengan kamera: geser 4 titik kuning ke sudut kotak JAWABAN, lalu Baca jawaban.

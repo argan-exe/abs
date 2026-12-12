@@ -42,7 +42,7 @@
             p[sum.indexOf(Math.max(...sum))], p[dif.indexOf(Math.min(...dif))]];
   }
 
-  function findPanel(cv, gray, W, H, del) {
+  function findPanel(cv, gray, W, H, del, minArea) {
     const edges = del(new cv.Mat()), k = del(cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(3, 3)));
     cv.Canny(gray, edges, 40, 120); cv.dilate(edges, edges, k);
     const cs = del(new cv.MatVector()), hier = del(new cv.Mat());
@@ -53,7 +53,7 @@
       cv.approxPolyDP(c, ap, 0.02 * cv.arcLength(c, true), true);
       if (ap.rows === 4 && cv.isContourConvex(ap)) {
         const area = cv.contourArea(ap);
-        if (area >= C.MIN_AREA * W * H) {
+        if (area >= (minArea || C.MIN_AREA) * W * H) {
           const pts = []; for (let j = 0; j < 4; j++) pts.push({ x: ap.data32S[j * 2], y: ap.data32S[j * 2 + 1] });
           const o = orderCorners(pts), d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
           const asp = (d(o[0], o[3]) + d(o[1], o[2])) / (d(o[0], o[1]) + d(o[3], o[2]));
@@ -70,11 +70,11 @@
     const del = m => { mats.push(m); return m; };
     try {
       const src = del(cv.matFromImageData(img));
-      const sc = Math.min(1, C.MAXDIM / Math.max(img.width, img.height));
+      const sc = Math.min(1, ((opts && opts.maxDim) || C.MAXDIM) / Math.max(img.width, img.height)); // maxDim: scan besar butuh resolusi lebih
       const small = del(new cv.Mat());
       cv.resize(src, small, new cv.Size(Math.round(img.width * sc), Math.round(img.height * sc)), 0, 0, cv.INTER_AREA);
       const gray = del(new cv.Mat()); cv.cvtColor(small, gray, cv.COLOR_RGBA2GRAY); cv.GaussianBlur(gray, gray, new cv.Size(5, 5), 0);
-      const q = opts && opts.quad ? opts.quad.map(p => ({ x: p.x * sc, y: p.y * sc })) : findPanel(cv, gray, small.cols, small.rows, del); // quad = 4 sudut hasil atur manual (TL,TR,BR,BL)
+      const q = opts && opts.quad ? opts.quad.map(p => ({ x: p.x * sc, y: p.y * sc })) : findPanel(cv, gray, small.cols, small.rows, del, opts && opts.minArea); // quad = 4 sudut hasil atur manual (TL,TR,BR,BL)
       if (!q) throw err('panel', 'Garis tepi panel JAWABAN tidak ditemukan. Pastikan seluruh panel masuk bingkai dan terang merata.');
       const PW = C.PANEL_W, PH = Math.round(PW * C.ASPECT);
       const from = del(cv.matFromArray(4, 1, cv.CV_32FC2, q.flatMap(p => [p.x, p.y])));
@@ -174,13 +174,13 @@
     } finally { mats.forEach(m => { try { m.delete(); } catch (e) {} }); }
   }
   // tebak 4 sudut panel (untuk foto unggahan); null bila tidak ketemu
-  function detectQuad(cv, img) {
+  function detectQuad(cv, img, minArea) {
     const mats = [], del = m => { mats.push(m); return m; };
     try {
       const src = del(cv.matFromImageData(img)), sc = Math.min(1, C.MAXDIM / Math.max(img.width, img.height)), small = del(new cv.Mat());
       cv.resize(src, small, new cv.Size(Math.round(img.width * sc), Math.round(img.height * sc)), 0, 0, cv.INTER_AREA);
       const gray = del(new cv.Mat()); cv.cvtColor(small, gray, cv.COLOR_RGBA2GRAY); cv.GaussianBlur(gray, gray, new cv.Size(5, 5), 0);
-      const q = findPanel(cv, gray, small.cols, small.rows, del);
+      const q = findPanel(cv, gray, small.cols, small.rows, del, minArea);
       return q ? q.map(p => ({ x: p.x / sc, y: p.y / sc })) : null;
     } finally { mats.forEach(m => { try { m.delete(); } catch (e) {} }); }
   }
