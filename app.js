@@ -95,7 +95,9 @@ function refresh() {
   el.banner.textContent = nextIdx(0) < 0 ? 'Semua siswa selesai — buka tab Hasil' : `Berikutnya: No. ${S.cur + 1} — ${s.nama.toUpperCase()}   (${done}/${S.students.length})`;
   el.list.replaceChildren(...S.students.map((x, i) => h('div', { class: 'st' + (i === S.cur ? ' cur' : ''), onclick: () => { S.cur = i; el.manual = true; el.review.classList.add('hid'); save(); refresh(); if (x.cek) { el.live.classList.add('hid'); el.adjBox.classList.add('hid'); lock(openFor(i)); } } },
     h('span', {}, `${i + 1}. ${x.nama}`, x.src ? h('small', { style: 'opacity:.6' }, ` — file: ${x.src}`) : ''),
-    h('span', { style: x.cek ? 'color:#e69a00;font-weight:700' : '' }, x.cek ? 'perlu dicek' : x.status === 'ok' ? 'tersimpan (' + score(x.ans).nilai + ')' : x.status === 'lewat' ? 'dilewati' : 'belum'))));
+    h('span', { style: 'display:flex;gap:6px;align-items:center' },
+      h('span', { style: x.cek ? 'color:#e69a00;font-weight:700' : '' }, x.cek ? 'perlu dicek' : x.status === 'ok' ? 'tersimpan (' + score(x.ans).nilai + ')' : x.status === 'lewat' ? 'dilewati' : 'belum'),
+      x.cek ? h('button', { class: 'sec', style: 'padding:3px 8px', onclick: e => { e.stopPropagation(); ulangUnggah(i); } }, 'Unggah ulang') : ''))));
 }
 const openFor = i => results[i] || { answers: S.students[i].ans, flagList: S.students[i].fl || [], stored: true };
 async function startCam() {
@@ -188,6 +190,25 @@ async function unggah(files) {
     else { const n = nextIdx(0); if (n >= 0) S.cur = n; refresh(); }
   } finally { busy = false; }
 }
+// unggah ulang satu file untuk siswa i (mis. hasil massal akurasinya buruk)
+function ulangUnggah(i) {
+  const inp = h('input', { type: 'file', accept: 'image/*' });
+  inp.onchange = async () => {
+    const f = inp.files[0]; if (!f || busy) return;
+    if (!window.cv || !cv.Mat) { el.status.className = 'err'; el.status.textContent = 'Mesin pembaca belum siap.'; return; }
+    busy = true; el.status.className = ''; el.status.textContent = `Membaca ulang untuk ${S.students[i].nama}…`;
+    S.cur = i; el.manual = true; el.review.classList.add('hid'); el.live.classList.add('hid'); el.adjBox.classList.add('hid');
+    try {
+      await new Promise(r => setTimeout(r, 30));
+      const r = await readFileAuto(f), t = annotated(r), fl = [...r.flags.ganda, ...r.flags.silang];
+      results[i] = { answers: r.answers, flagList: fl, imgUrl: t.toDataURL('image/jpeg', 0.7) };
+      Object.assign(S.students[i], { ans: r.answers.padEnd(S.key.length, ' '), status: 'ok', src: f.name, fl, cek: true }); // tetap "perlu dicek" sampai Anda setujui
+      save(); refresh(); el.status.textContent = ''; lock(openFor(i));
+    } catch (e) { busy = false; el.status.textContent = 'Tidak terbaca otomatis — geser 4 titik ke sudut panel.'; await loadFile(f); }
+    finally { busy = false; }
+  };
+  inp.click();
+}
 function annotated(r) { // panel hasil rektifikasi + kotak jawaban
   const t = document.createElement('canvas'); t.width = r.panel.width; t.height = r.panel.height; const g = t.getContext('2d');
   g.putImageData(new ImageData(r.warped.data, r.warped.width, r.warped.height), 0, 0); g.lineWidth = 4;
@@ -217,7 +238,7 @@ function lock(r0) {
     next(); };
   sel = flagged.size ? Math.min(...flagged) - 1 : -1; upd(); // langsung pilih soal bertanda pertama
   el.review.replaceChildren(h('b', {}, `${S.cur + 1}. ${S.students[S.cur].nama}`), pic, chips, pick, h('div', {}, 'Jawaban (A–E, spasi = kosong):'), inp, prev,
-    h('div', { class: 'row' }, h('button', { onclick: accept }, 'Cocok — simpan & lanjut'), ...(batch ? [] : [h('button', { class: 'sec', onclick: () => el.review.classList.add('hid') }, 'Atur sudut lagi')]),
+    h('div', { class: 'row' }, h('button', { onclick: accept }, 'Cocok — simpan & lanjut'), ...(batch ? [h('button', { class: 'sec', onclick: () => ulangUnggah(S.cur) }, 'Unggah ulang')] : [h('button', { class: 'sec', onclick: () => el.review.classList.add('hid') }, 'Atur sudut lagi')]),
       h('button', { class: 'sec', onclick: () => { el.review.classList.add('hid'); retake(); } }, batch ? 'Tutup' : 'Foto ulang'),
       h('button', { class: 'sec', onclick: () => { S.students[S.cur].status = 'lewat'; S.students[S.cur].ans = ''; delete S.students[S.cur].cek; next(); } }, 'Lewati (tidak hadir)'),
       h('button', { class: 'sec', onclick: () => { if (S.cur > 0) { S.cur--; S.students[S.cur].status = 'belum'; delete S.students[S.cur].cek; } done(); } }, 'Mundur')));
