@@ -173,5 +173,16 @@
         warped: { data: new Uint8ClampedArray(rgba.data), width: PW, height: PH }, debug: { thr, stage: 'ok', circles: cs.length, r, nominal } };
     } finally { mats.forEach(m => { try { m.delete(); } catch (e) {} }); }
   }
-  return { readPanel, C };
+  // tebak 4 sudut panel (untuk foto unggahan); null bila tidak ketemu
+  function detectQuad(cv, img) {
+    const mats = [], del = m => { mats.push(m); return m; };
+    try {
+      const src = del(cv.matFromImageData(img)), sc = Math.min(1, C.MAXDIM / Math.max(img.width, img.height)), small = del(new cv.Mat());
+      cv.resize(src, small, new cv.Size(Math.round(img.width * sc), Math.round(img.height * sc)), 0, 0, cv.INTER_AREA);
+      const gray = del(new cv.Mat()); cv.cvtColor(small, gray, cv.COLOR_RGBA2GRAY); cv.GaussianBlur(gray, gray, new cv.Size(5, 5), 0);
+      const q = findPanel(cv, gray, small.cols, small.rows, del);
+      return q ? q.map(p => ({ x: p.x / sc, y: p.y / sc })) : null;
+    } finally { mats.forEach(m => { try { m.delete(); } catch (e) {} }); }
+  }
+  return { readPanel, detectQuad, C };
 });

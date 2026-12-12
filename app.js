@@ -74,8 +74,11 @@ function drawScan() {
   el.adj.onpointerdown = e => { const p = pos(e); let b = -1, bd = el.adj.width / 8; quad.forEach((q, i) => { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { bd = d; b = i; } }); drag = b; if (b >= 0) el.adj.setPointerCapture(e.pointerId); };
   el.adj.onpointermove = e => { if (drag < 0) return; const p = pos(e); quad[drag] = { x: Math.max(0, Math.min(el.adj.width, p.x)), y: Math.max(0, Math.min(el.adj.height, p.y)) }; paintAdj(); };
   el.adj.onpointerup = () => { drag = -1; };
-  el.live = h('div', {}, h('div', { class: 'vid' }, el.video, h('div', { class: 'guide' })), h('div', { class: 'row' }, h('button', { onclick: capture }, '📷 Jepret'), el.torch),
-    h('small', {}, 'Cocokkan garis putus-putus dengan garis tepi panel JAWABAN, lalu jepret.'));
+  const up = h('input', { type: 'file', accept: 'image/*', class: 'hid', onchange: () => { if (up.files[0]) loadFile(up.files[0]); up.value = ''; } });
+  el.live = h('div', {}, h('div', { class: 'vid' }, el.video, h('div', { class: 'guide' })),
+    h('div', { style: 'display:flex;justify-content:center;margin:12px 0' }, h('button', { onclick: capture, 'aria-label': 'Jepret', style: 'width:84px;height:84px;border-radius:50%;padding:0;font-size:38px;line-height:1;border:5px solid #fff;box-shadow:0 0 0 3px var(--ac)' }, '📷')),
+    h('div', { class: 'row', style: 'justify-content:center' }, h('button', { class: 'sec', onclick: () => up.click() }, '🖼 Unggah foto yang sudah ada'), el.torch, up),
+    h('small', {}, 'Cocokkan garis kuning putus-putus dengan garis tepi panel JAWABAN, lalu ketuk tombol kamera. Atau unggah foto/scan yang sudah ada.'));
   el.adjBox = h('div', { class: 'card hid' }, h('div', {}, 'Geser 4 titik kuning tepat ke 4 sudut garis tepi panel JAWABAN.'), el.adj,
     h('div', { class: 'row' }, h('button', { onclick: baca }, 'Baca jawaban'), h('button', { class: 'sec', onclick: retake }, 'Ulang foto')));
   root.replaceChildren(h('div', { class: 'card' }, el.banner), el.live, el.adjBox, el.status, el.review, el.list);
@@ -103,11 +106,22 @@ function stopCam() { if (stream) stream.getTracks().forEach(t => t.stop()); stre
 function capture() {
   const v = el.video; if (!v.videoWidth) { el.status.textContent = 'Kamera belum siap.'; return; }
   const sc = Math.min(1, 1920 / Math.max(v.videoWidth, v.videoHeight)), c = document.createElement('canvas');
-  c.width = Math.round(v.videoWidth * sc); c.height = Math.round(v.videoHeight * sc); c.getContext('2d').drawImage(v, 0, 0, c.width, c.height); shot = c;
-  // sudut awal = bingkai panduan (92% lebar, tengah, rasio ASPECT)
-  const W = c.width, H = c.height, w = W * 0.92, hh = w * ASPECT, x0 = W * 0.04, y0 = (H - hh) / 2;
+  c.width = Math.round(v.videoWidth * sc); c.height = Math.round(v.videoHeight * sc); c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+  setShot(c, false);
+}
+async function loadFile(f) { // foto/scan yang sudah ada
+  try {
+    const bmp = await createImageBitmap(f, { imageOrientation: 'from-image' }), sc = Math.min(1, 1920 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * sc); c.height = Math.round(bmp.height * sc); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); setShot(c, true);
+  } catch (e) { el.status.className = 'err'; el.status.textContent = 'Foto tidak bisa dibuka: ' + e.message; }
+}
+function setShot(c, auto) {
+  shot = c; const W = c.width, H = c.height; let note = '';
+  // sudut awal = bingkai panduan; untuk foto unggahan coba tebak otomatis dulu
+  const w = W * 0.92, hh = w * ASPECT, x0 = W * 0.04, y0 = (H - hh) / 2;
   quad = [{ x: x0, y: y0 }, { x: x0 + w, y: y0 }, { x: x0 + w, y: y0 + hh }, { x: x0, y: y0 + hh }];
-  v.pause(); el.live.classList.add('hid'); el.adjBox.classList.remove('hid'); el.adj.width = W; el.adj.height = H; el.adj.style.width = '100%'; el.status.textContent = ''; paintAdj();
+  if (auto && window.cv && cv.Mat) { try { const q = LJKA.detectQuad(cv, c.getContext('2d').getImageData(0, 0, W, H)); if (q) { quad = q; note = 'Sudut terdeteksi otomatis — periksa dan geser kalau meleset.'; } else note = 'Sudut belum terdeteksi — geser 4 titik ke sudut panel.'; } catch (e) { note = 'Geser 4 titik ke sudut panel.'; } }
+  if (el.video) el.video.pause(); el.live.classList.add('hid'); el.adjBox.classList.remove('hid'); el.adj.width = W; el.adj.height = H; el.adj.style.width = '100%'; el.status.className = ''; el.status.textContent = note; paintAdj();
 }
 function paintAdj() {
   const g = el.adj.getContext('2d'), W = el.adj.width; g.drawImage(shot, 0, 0); g.lineWidth = Math.max(2, W / 400); g.strokeStyle = '#ff0'; g.beginPath();
